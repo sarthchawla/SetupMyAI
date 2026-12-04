@@ -85,6 +85,11 @@ never overwritten. `setupmyai status` also reports whether a newer CLI release
 is available, and a normal update can prompt before running the global CLI
 self-update. `update --check` remains read-only and never prompts or self-updates.
 
+New Codex skill installs use `.agents/skills/` in the project or
+`~/.agents/skills/` for `--level user`. `status` also scans the legacy
+`.codex/skills/` directory at each level. Managed updates use the exact paths
+recorded in the manifest, so older skill installs stay in place.
+
 ### pstack (optional)
 
 ```bash
