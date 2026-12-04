@@ -269,6 +269,29 @@ describe('installPackage', () => {
     );
   });
 
+  it('uses the native Codex skill root for both package spellings at each install level', async () => {
+    const packagesRoot = path.join(tmpDir, 'codex-layout-packages');
+    const targetDir = path.join(tmpDir, 'codex-layout-project');
+    const sources = [
+      ['skills', 'plain/SKILL.md', '.agents/skills'],
+      ['{skills}', 'braced/SKILL.md', '.agents/skills'],
+      ['rules', 'example.md', '.codex/rules'],
+      ['plugins', 'example/plugin.json', '.codex/plugins'],
+    ];
+    for (const [sourceDir, file] of sources) {
+      await fs.outputFile(path.join(packagesRoot, 'codex-layout', sourceDir, file), sourceDir);
+    }
+
+    for (const [level, root] of [['project', targetDir], ['user', os.homedir()]]) {
+      await installPackage('codex-layout', targetDir, { tool: 'codex', level, packagesRoot });
+
+      for (const [sourceDir, file, destinationDir] of sources) {
+        assert.equal(await fs.readFile(path.join(root, destinationDir, file), 'utf-8'), sourceDir);
+      }
+      assert.equal(await fs.pathExists(path.join(root, '.codex', 'skills')), false);
+    }
+  });
+
   // ── user-level installation ─────────────────────────────────────────────
 
   it('installs to user home directory when level=user', async () => {

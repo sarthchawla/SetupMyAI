@@ -5,6 +5,7 @@ import { mdToMdc, mdFilenameToMdc } from './converter.js';
 import { mergeSettings, mergeMcpConfig } from './merger.js';
 import {
   buildManagedRecord,
+  getContentDir,
   getToolRoot,
   prepareSettingsConfig,
   recordInstall,
@@ -89,7 +90,7 @@ export async function installPackage(packageName, targetDir, options = {}) {
         if (!contentDir) continue;
         if (dirName === 'plugins' && tool !== 'codex') continue;
 
-        const toolRoot = getToolRoot(targetDir, level, tool === 'codex' && isSkill ? 'agents' : tool, homeDir);
+        const destinationDir = getContentDir(targetDir, level, tool, contentDir, homeDir);
         const isRule = dirName === 'rules' || dirName === '{rules}';
         const isMdFile = relativeFile.endsWith('.md');
         const needsMdcConvert = tool === 'cursor' && isRule && isMdFile;
@@ -102,7 +103,7 @@ export async function installPackage(packageName, targetDir, options = {}) {
           const content = await fs.readFile(srcFile, 'utf-8');
           const mdcContent = mdToMdc(content);
           const mdcFilename = mdFilenameToMdc(relativeFile);
-          const dest = path.join(toolRoot, contentDir, mdcFilename);
+          const dest = path.join(destinationDir, mdcFilename);
           await fs.ensureDir(path.dirname(dest));
           await fs.writeFile(dest, mdcContent, 'utf-8');
           records.push(await buildManagedRecord({
@@ -116,7 +117,7 @@ export async function installPackage(packageName, targetDir, options = {}) {
             targetDir,
           }));
         } else {
-          const dest = path.join(toolRoot, contentDir, relativeFile);
+          const dest = path.join(destinationDir, relativeFile);
           await fs.ensureDir(path.dirname(dest));
           await fs.copy(srcFile, dest);
           records.push(await buildManagedRecord({

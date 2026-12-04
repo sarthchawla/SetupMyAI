@@ -38,18 +38,61 @@ describe('installed inventory', () => {
   });
 
 
-  it('inventories Codex skills at the active .agents discovery path', async () => {
+  it('inventories both Codex skill roots once at each install level', async () => {
     const targetDir = path.join(tmpDir, 'codex-skill-inventory');
-    await installPackage('pstack', targetDir, { tool: 'codex', level: 'project' });
-    const unmanagedPath = path.join(targetDir, '.agents', 'skills', 'unmanaged', 'SKILL.md');
-    await fs.outputFile(unmanagedPath, '# unmanaged\n');
-    const legacyPath = path.join(targetDir, '.codex', 'skills', 'legacy', 'SKILL.md');
-    await fs.outputFile(legacyPath, '# legacy unmanaged\n');
-    const inventory = await getInventory(targetDir, { tool: 'codex', level: 'project' });
-    assert.ok(inventory.items.some((item) => item.type === 'skill' && item.status === 'current'));
-    assert.ok(inventory.items.some((item) => item.destinationPath === unmanagedPath && item.status === 'unmanaged'));
-    assert.ok(inventory.items.some((item) => item.destinationPath === legacyPath && item.status === 'unmanaged'));
-    assert.equal(new Set(inventory.items.map((item) => item.destinationPath)).size, inventory.items.length);
+    const homeDir = path.join(tmpDir, 'codex-skill-inventory-home');
+    for (const [level, root] of [['project', targetDir], ['user', homeDir]]) {
+      await installPackage('pstack', targetDir, { tool: 'codex', level, homeDir });
+      const unmanagedPaths = ['.agents', '.codex'].map((dir) =>
+        path.join(root, dir, 'skills', 'personal', 'SKILL.md')
+      );
+      for (const unmanagedPath of unmanagedPaths) {
+        await fs.outputFile(unmanagedPath, '# personal skill\n');
+      }
+      const outsideDir = path.join(tmpDir, 'outside-skills');
+      await fs.outputFile(path.join(outsideDir, 'SKILL.md'), '# outside skill\n');
+      await fs.symlink(outsideDir, path.join(root, '.agents', 'skills', 'outside'));
+      await fs.outputFile(path.join(root, '.agents', 'rules', 'ignored.md'), '# ignored rule\n');
+
+      const inventory = await getInventory(targetDir, { tool: ['codex', 'codex'], level, homeDir });
+      const unmanaged = inventory.items.filter((item) => item.status === 'unmanaged');
+      assert.deepEqual(unmanaged.map((item) => item.destinationPath), unmanagedPaths);
+      assert.ok(unmanaged.every((item) => item.type === 'skill' && item.tool === 'codex' && item.level === level));
+      assert.ok(inventory.items.some((item) => item.type === 'skill' && item.status === 'current'));
+    }
+  });
+
+  it('updates a legacy Codex skill at its recorded path and preserves local edits', async () => {
+    const targetDir = path.join(tmpDir, 'legacy-codex-skill');
+    const relativePath = path.join('skills', 'legacy', 'SKILL.md');
+    const sourcePath = path.join(tmpDir, 'legacy-source', relativePath);
+    const destinationPath = path.join(targetDir, '.codex', relativePath);
+    const options = { tool: 'codex', level: 'project' };
+    await fs.outputFile(sourcePath, '# original skill\n');
+    await fs.copy(sourcePath, destinationPath);
+    await recordInstall(targetDir, 'project', [await buildManagedRecord({
+      packageName: 'legacy-fixture',
+      ...options,
+      type: 'skill',
+      sourcePath,
+      destinationPath,
+      installMode: 'copy',
+      targetDir,
+    })]);
+
+    await fs.writeFile(sourcePath, '# updated skill\n');
+    const update = await updateInventory(targetDir, options);
+    assert.equal(update.results.find((item) => item.destinationPath === destinationPath).result, 'updated');
+    assert.equal(await fs.readFile(destinationPath, 'utf-8'), '# updated skill\n');
+    const { items } = await loadManifest(targetDir, 'project');
+    assert.deepEqual(items.map((item) => item.destinationPath), [destinationPath]);
+    assert.equal(await fs.pathExists(path.join(targetDir, '.agents', relativePath)), false);
+
+    await fs.writeFile(destinationPath, '# local edit\n');
+    await fs.writeFile(sourcePath, '# newer skill\n');
+    const protectedUpdate = await updateInventory(targetDir, options);
+    assert.equal(protectedUpdate.results.find((item) => item.destinationPath === destinationPath).result, 'skipped-modified');
+    assert.equal(await fs.readFile(destinationPath, 'utf-8'), '# local edit\n');
   });
 
 

@@ -118,6 +118,11 @@ export function getToolRoot(targetDir, level, tool, homeDir = os.homedir()) {
   return path.join(targetDir, `.${tool}`);
 }
 
+export function getContentDir(targetDir, level, tool, contentDir, homeDir) {
+  const rootTool = tool === 'codex' && contentDir === 'skills' ? 'agents' : tool;
+  return path.join(getToolRoot(targetDir, level, rootTool, homeDir), contentDir);
+}
+
 export function getManifestPath(targetDir, level, homeDir = os.homedir()) {
   if (level === 'user') {
     return path.join(homeDir, MANAGED_DIR, MANIFEST_FILE);
@@ -431,19 +436,21 @@ async function walkFiles(dir) {
 
 async function scanUnmanaged({ targetDir, levels, tools, managedDestinations, homeDir }) {
   const unmanaged = [];
+  const seenDestinations = new Set(managedDestinations);
 
   for (const level of levels) {
     for (const tool of tools) {
       const toolRoot = getToolRoot(targetDir, level, tool, homeDir);
       for (const dir of INVENTORY_DIRS) {
-        const scanDirs = [path.join(toolRoot, dir)];
+        const scanDirs = [getContentDir(targetDir, level, tool, dir, homeDir)];
         if (tool === 'codex' && dir === 'skills') {
-          scanDirs.push(path.join(getToolRoot(targetDir, level, 'agents', homeDir), dir));
+          scanDirs.push(path.join(toolRoot, dir));
         }
         const files = (await Promise.all(scanDirs.map(walkFiles))).flat();
         for (const file of files) {
           const resolved = path.resolve(file);
-          if (managedDestinations.has(resolved)) continue;
+          if (seenDestinations.has(resolved)) continue;
+          seenDestinations.add(resolved);
           unmanaged.push({
             name: path.basename(file),
             type: dir.endsWith('s') ? dir.slice(0, -1) : dir,
